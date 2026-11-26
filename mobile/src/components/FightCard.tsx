@@ -31,9 +31,15 @@ export function FightCard({ fight, onPickWinner, onViewFighter }: FightCardProps
       <Text style={styles.cornerTag}>{cornerLabel}</Text>
 
       <Text
-        style={[styles.name, isWinner && styles.nameWinner, align === 'right' && styles.textRight]}
+        style={[
+          styles.name,
+          isWinner && styles.nameWinner,
+          onViewFighter && styles.nameClickable,
+          align === 'right' && styles.textRight,
+        ]}
         numberOfLines={2}
         accessibilityRole={onViewFighter ? 'button' : undefined}
+        accessibilityLabel={onViewFighter ? `Ver dados de ${competitor.name}` : undefined}
         onPress={onViewFighter ? () => onViewFighter(competitor) : undefined}
       >
         {competitor.name}
@@ -199,6 +205,7 @@ function createStyles(theme: AppTheme) {
       minHeight: 46,
     },
     nameWinner: { color: palette.success },
+    nameClickable: { textDecorationLine: 'underline', textDecorationColor: palette.primary },
     team: {
       color: palette.text,
       fontFamily: typography.bodyFontFamily,

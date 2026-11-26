@@ -7,6 +7,7 @@ import { idParamSchema, parseOrThrow, seasonQuerySchema, seasonTypeSchema } from
 import { getActiveSeason } from '../config/runtime.js'
 import { EspnMmaService, espnAthleteId } from '../services/EspnMmaService.js'
 import { SeasonType } from '../../generated/prisma/enums.js'
+import { FightView } from '../views/FightView.js'
 
 const readCompetitorIdSchema = z.object({ id: z.union([z.uuid(), z.string().regex(espnAthleteId)]) })
 
@@ -48,9 +49,45 @@ export class CompetitorController {
   static async show(request: FastifyRequest, reply: FastifyReply) {
     const { id } = parseOrThrow(readCompetitorIdSchema, request.params)
     if (espnAthleteId.test(id)) return reply.send(await EspnMmaService.fighterDetails(id))
-    const competitor = await CompetitorModel.findById(id)
+    const competitor = await CompetitorModel.findByIdWithFights(id)
     if (!competitor) throw new NotFoundError('Competidor')
-    return reply.send(CompetitorView.render(competitor))
+
+    const fights = [...competitor.fightsAsA, ...competitor.fightsAsB]
+    const completedFights = fights.filter((fight) => fight.isFinished)
+    const total = competitor.wins + competitor.losses + competitor.draws
+    const winRate = total > 0 ? `${Math.round((competitor.wins / total) * 100)}%` : '—'
+    const history = completedFights
+      .sort((a, b) => (b.finishedAt ?? b.scheduledAt).getTime() - (a.finishedAt ?? a.scheduledAt).getTime())
+      .map((fight) => {
+        const opponent = fight.competitorAId === id ? fight.competitorB : fight.competitorA
+        return {
+          id: fight.id,
+          eventName: 'Card do circuito',
+          date: (fight.finishedAt ?? fight.scheduledAt).toISOString(),
+          result: fight.winnerId === null ? 'Empate' : fight.winnerId === id ? 'Vitória' : 'Derrota',
+          opponent: { name: opponent.name },
+          method: null,
+          round: null,
+          time: null,
+        }
+      })
+    const upcomingFights = fights
+      .filter((fight) => !fight.isFinished)
+      .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime())
+      .map((fight) => ({ ...FightView.render(fight) }))
+
+    return reply.send({
+      ...CompetitorView.render(competitor),
+      statistics: {
+        summary: [
+          { name: 'total-fights', displayName: 'Lutas registradas', displayValue: String(total) },
+          { name: 'win-rate', displayName: 'Taxa de vitórias', displayValue: winRate },
+        ],
+        categories: [],
+      },
+      history,
+      upcomingFights,
+    })
   }
 
   static async update(request: FastifyRequest, reply: FastifyReply) {

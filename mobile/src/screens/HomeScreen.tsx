@@ -247,7 +247,7 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
             <FightCard
               fight={item}
               onPickWinner={handlePickWinner}
-              onViewFighter={item.seasonType === 'HUMAN_MMA' ? setFighter : undefined}
+              onViewFighter={setFighter}
             />
           )}
           ListEmptyComponent={

@@ -36,6 +36,16 @@ export class CompetitorModel {
     return db.competitor.findUnique({ where: { id } })
   }
 
+  static async findByIdWithFights(id: string, db: Db = prisma) {
+    return db.competitor.findUnique({
+      where: { id },
+      include: {
+        fightsAsA: { include: { competitorA: true, competitorB: true } },
+        fightsAsB: { include: { competitorA: true, competitorB: true } },
+      },
+    })
+  }
+
   static async create(input: CreateCompetitorInput, db: Db = prisma): Promise<CompetitorRow> {
     if (input.seasonType !== SeasonType.ROBOT_ROOSTER) {
       throw new ValidationError('Os lutadores de MMA são fornecidos pela ESPN.')
