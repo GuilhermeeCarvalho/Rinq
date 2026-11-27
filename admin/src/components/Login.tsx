@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Activity, ArrowUpRight, Eye, EyeOff } from 'lucide-react'
+import { ArrowUpRight, Eye, EyeOff } from 'lucide-react'
 import { request, tokenKey } from '../services/api'
 import type { AuthResponse, Season } from '../types'
 import { THEMES } from '../theme'
@@ -52,9 +52,7 @@ export function Login({
             <em>trás do show.</em>
           </h1>
         </div>
-        <div className="login-signal">
-          <Activity size={16} /> SISTEMA ONLINE <span>●</span> API 3333
-        </div>
+        <div className="login-signal"></div>
       </div>
       <form className="login-form" onSubmit={submit}>
         <div>

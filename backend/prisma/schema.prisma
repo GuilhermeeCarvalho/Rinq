@@ -43,7 +43,8 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  bets Bet[]
+  bets        Bet[]
+  predictions Prediction[]
 
   @@map("users")
 }
@@ -136,4 +137,60 @@ model Bet {
   @@index([fightId, status])
   @@index([mmaFightId, status])
   @@map("bets")
+}
+
+enum PredictionMethod {
+  KO
+  SUBMISSION
+  DECISION
+}
+
+enum PredictionStatus {
+  PENDING
+  SCORED
+  VOID
+}
+
+/// Palpite "você vs máquina": feito antes de ver a simulação e pontuado
+/// quando a luta real termina. Não movimenta moedas.
+model Prediction {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// UUID de luta local (Galos) ou espn-<evento>-<luta> (MMA), por isso sem FK.
+  fightId         String
+  seasonType      SeasonType
+  scheduledAt     DateTime
+  competitorAId   String
+  competitorAName String
+  competitorBId   String
+  competitorBName String
+
+  pickedWinnerId   String
+  pickedWinnerName String
+  /// Galos: o resultado oficial só registra o vencedor, então método e round ficam nulos.
+  pickedMethod     PredictionMethod?
+  pickedRound      Int?
+  /// Certeza do usuário no vencedor escolhido (50–95%).
+  confidence       Int
+  /// Chance que a simulação dava ao mesmo vencedor no momento do palpite.
+  modelProbability Float
+
+  status         PredictionStatus  @default(PENDING)
+  actualWinnerId String?
+  actualMethod   PredictionMethod?
+  actualRound    Int?
+  points         Int?
+  /// Erro quadrático (Brier) do usuário e do modelo: 0 é perfeito, 0.25 é chutar 50%.
+  brier          Float?
+  modelBrier     Float?
+
+  createdAt DateTime  @default(now())
+  scoredAt  DateTime?
+
+  @@unique([userId, fightId])
+  @@index([status, scheduledAt])
+  @@index([seasonType, status])
+  @@map("predictions")
 }

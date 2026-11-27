@@ -10,10 +10,12 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api, API_BASE_URL, ApiError } from '../api/client'
-import type { CompetitorDTO, FightDTO, UserDTO } from '../api/client'
+import type { CompetitorDTO, FightDTO, PredictionDTO, UserDTO } from '../api/client'
 import { FightCard } from '../components/FightCard'
 import { FighterDetails } from '../components/FighterDetails'
 import { BetSheet } from '../components/BetSheet'
+import { Icon } from '../components/Icon'
+import { FightSimulator } from '../components/simulator/FightSimulator'
 import type { BetSelection } from '../components/BetSheet'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { useOtaUpdates } from '../hooks/useOtaUpdates'
@@ -38,6 +40,8 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [fighter, setFighter] = useState<CompetitorDTO | null>(null)
+  const [simulatedFight, setSimulatedFight] = useState<FightDTO | null>(null)
+  const [predictions, setPredictions] = useState<Record<string, PredictionDTO>>({})
   const [selection, setSelection] = useState<BetSelection | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [betError, setBetError] = useState<string | null>(null)
@@ -47,11 +51,15 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
   const activeSeason = theme.key
 
   const loadData = useCallback(async () => {
-    const [me, card, myBets] = await Promise.allSettled([
+    const [me, card, myBets, myPredictions] = await Promise.allSettled([
       api.getMe(),
       api.getFights(activeSeason),
       api.getMyBets(),
+      api.getMyPredictions(activeSeason),
     ])
+    if (myPredictions.status === 'fulfilled') {
+      setPredictions(Object.fromEntries(myPredictions.value.predictions.map((prediction) => [prediction.fightId, prediction])))
+    }
     if (me.status === 'fulfilled') setUser(me.value)
     if (myBets.status === 'fulfilled') {
       setOpenBets(myBets.value.bets.filter((bet) => bet.status === 'PENDING' && bet.fight.seasonType === activeSeason).length)
@@ -197,7 +205,8 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
                 hitSlop={8}
                 style={({ pressed }) => [styles.walletLink, pressed && styles.buttonPressed]}
               >
-                <Text style={styles.walletLinkText}>Ver apostas →</Text>
+                <Text style={styles.walletLinkText}>Ver apostas</Text>
+                <Icon name="arrowRight" size={16} color={theme.palette.primary} />
               </Pressable>
             ) : null}
           </View>
@@ -248,12 +257,16 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
               fight={item}
               onPickWinner={handlePickWinner}
               onViewFighter={setFighter}
+              onSimulate={setSimulatedFight}
+              prediction={predictions[item.id] ?? null}
             />
           )}
           ListEmptyComponent={
             loadError ? <></> : (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyIcon}>{dictionary.tabFightsIcon}</Text>
+                <View style={styles.emptyIcon}>
+                  <Icon name={dictionary.tabFightsIcon} size={44} color={theme.palette.textMuted} strokeWidth={1.5} />
+                </View>
                 <Text style={styles.emptyTitle}>{dictionary.emptyState}</Text>
                 <Text style={styles.emptyText}>
                   Os próximos combates aparecem aqui assim que forem marcados. Puxe para atualizar.
@@ -293,6 +306,13 @@ export function HomeScreen({ onNavigateToBets }: HomeScreenProps = {}) {
           <Text style={styles.toastText}>{feedback}</Text>
         </View>
       ) : null}
+
+      <FightSimulator
+        fight={simulatedFight}
+        onClose={() => setSimulatedFight(null)}
+        prediction={simulatedFight ? predictions[simulatedFight.id] ?? null : null}
+        onPredicted={(prediction) => setPredictions((current) => ({ ...current, [prediction.fightId]: prediction }))}
+      />
 
       {fighter ? <FighterDetails fighter={fighter} onClose={() => setFighter(null)} /> : null}
 
@@ -389,7 +409,7 @@ function createStyles(theme: AppTheme) {
       borderTopWidth: 1,
       borderTopColor: palette.border,
     },
-    walletStat: { paddingRight: spacing(1.5) },
+    walletStat: { paddingRight: spacing(1.5), flexShrink: 1 },
     walletStatDivided: {
       paddingLeft: spacing(1.5),
       borderLeftWidth: 1,
@@ -403,7 +423,15 @@ function createStyles(theme: AppTheme) {
       fontVariant: ['tabular-nums'],
     },
     walletStatLabel: { color: palette.textMuted, fontFamily: body, fontSize: 12 },
-    walletLink: { marginLeft: 'auto', paddingVertical: spacing(0.5) },
+    walletLink: {
+      marginLeft: 'auto',
+      paddingVertical: spacing(0.5),
+      paddingLeft: spacing(1),
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
+    },
     walletLinkText: {
       color: palette.primary,
       fontFamily: body,
@@ -461,7 +489,7 @@ function createStyles(theme: AppTheme) {
       paddingVertical: spacing(5),
       marginBottom: spacing(2),
     },
-    emptyIcon: { fontSize: 52, marginBottom: spacing(2) },
+    emptyIcon: { marginBottom: spacing(2) },
     emptyTitle: {
       color: palette.text,
       fontFamily: typography.fontFamily,

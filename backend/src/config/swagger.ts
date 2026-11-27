@@ -71,14 +71,7 @@ const definition = {
       get: { tags: ['Health'], summary: 'Verifica se a API está disponível', responses: { 200: { description: 'API disponível' } } },
     },
     '/season': {
-      get: { tags: ['Season'], summary: 'Consulta a temporada ativa', responses: { 200: { description: 'Temporada ativa' } } },
-      put: {
-        tags: ['Season'],
-        summary: 'Altera a temporada ativa',
-        security: [{ bearerAuth: [] }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['seasonType'], properties: { seasonType: { type: 'string', enum: ['HUMAN_MMA', 'ROBOT_ROOSTER'] } } } } } },
-        responses: { 200: { description: 'Temporada alterada' }, 401: { description: 'Não autenticado' }, 403: { description: 'Apenas administradores' } },
-      },
+      get: { tags: ['Season'], summary: 'Consulta a temporada padrão (o usuário escolhe a sua no app)', responses: { 200: { description: 'Temporada padrão' } } },
     },
     '/auth/register': {
       post: {
@@ -135,6 +128,21 @@ const definition = {
       get: { tags: ['Fights'], summary: 'Consulta uma luta', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'UUID ou espn-<eventId>-<competitionId>' }], responses: { 200: { description: 'Luta' } } },
       patch: { tags: ['Fights'], summary: 'Atualiza uma luta', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { scheduledAt: { type: 'string', format: 'date-time' } } } } } }, responses: { 200: { description: 'Luta atualizada' } } },
       delete: { tags: ['Fights'], summary: 'Cancela uma luta', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Luta cancelada' } } },
+    },
+    '/fights/backtest': {
+      get: { tags: ['Fights'], summary: 'Mede o simulador em lutas reais já encerradas (acerto, Brier, calibração)', parameters: [{ name: 'season', in: 'query', required: false, schema: { type: 'string', enum: ['HUMAN_MMA', 'ROBOT_ROOSTER'] } }], responses: { 200: { description: 'Backtest' } } },
+    },
+    '/predictions': {
+      post: { tags: ['Predictions'], summary: 'Registra um palpite antes de ver a simulação', security: [{ bearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['fightId', 'winnerId', 'confidence'], properties: { fightId: { type: 'string' }, winnerId: { type: 'string' }, method: { type: 'string', enum: ['KO', 'SUBMISSION', 'DECISION'] }, round: { type: 'integer', minimum: 1, maximum: 5 }, confidence: { type: 'integer', minimum: 50, maximum: 95 } } } } } }, responses: { 201: { description: 'Palpite registrado' }, 409: { description: 'Já palpitou nesta luta' }, 422: { description: 'Palpites fechados' } } },
+    },
+    '/predictions/leaderboard': {
+      get: { tags: ['Predictions'], summary: 'Ranking por precisão dos palpites', security: [{ bearerAuth: [] }], parameters: [{ name: 'season', in: 'query', required: false, schema: { type: 'string', enum: ['HUMAN_MMA', 'ROBOT_ROOSTER'] } }], responses: { 200: { description: 'Ranking' } } },
+    },
+    '/users/me/predictions': {
+      get: { tags: ['Predictions'], summary: 'Meus palpites e desempenho contra a máquina', security: [{ bearerAuth: [] }], parameters: [{ name: 'season', in: 'query', required: false, schema: { type: 'string', enum: ['HUMAN_MMA', 'ROBOT_ROOSTER'] } }], responses: { 200: { description: 'Palpites' } } },
+    },
+    '/fights/{id}/simulation': {
+      get: { tags: ['Fights'], summary: 'Simula a luta (previsão Monte Carlo + replay evento a evento)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'UUID ou espn-<eventId>-<competitionId>' }, { name: 'seed', in: 'query', required: false, schema: { type: 'integer', minimum: 1 }, description: 'Semente do replay; omita para uma luta nova' }], responses: { 200: { description: 'Simulação' }, 404: { description: 'Luta não encontrada' } } },
     },
     '/fights/{id}/finish': {
       post: { tags: ['Fights'], summary: 'Finaliza uma luta de galos e liquida apostas', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { winnerId: { type: 'string', format: 'uuid', nullable: true } } } } } }, responses: { 200: { description: 'Luta finalizada' } } },

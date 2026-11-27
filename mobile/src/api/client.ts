@@ -53,6 +53,168 @@ export interface FighterDetailsDTO extends CompetitorDTO {
   upcomingFights: FightDTO[]
 }
 
+export type SimulationCorner = 'A' | 'B'
+
+export type SimulationEventKind =
+  | 'STRIKE'
+  | 'HEAVY_STRIKE'
+  | 'MISS'
+  | 'TAKEDOWN'
+  | 'TAKEDOWN_STUFFED'
+  | 'GROUND_STRIKE'
+  | 'STAND_UP'
+  | 'SUB_ATTEMPT'
+  | 'SUB_ESCAPE'
+  | 'KNOCKDOWN'
+  | 'KO'
+  | 'SUBMISSION'
+  | 'ROUND_END'
+  | 'DECISION'
+  | 'DRAW'
+
+export type FinishMethod = 'KO' | 'SUBMISSION' | 'DECISION' | 'DRAW'
+
+export interface FighterAttributes {
+  striking: number
+  power: number
+  grappling: number
+  submission: number
+  defense: number
+  cardio: number
+}
+
+export interface SimulationEvent {
+  round: number
+  second: number
+  actor: SimulationCorner | null
+  kind: SimulationEventKind
+  damage: number
+  health: { a: number; b: number }
+  stamina: { a: number; b: number }
+}
+
+interface MethodBreakdown {
+  KO: number
+  SUBMISSION: number
+  DECISION: number
+}
+
+export interface SimulationFactor {
+  attribute: keyof FighterAttributes
+  favors: SimulationCorner
+  a: number
+  b: number
+  detail: string | null
+}
+
+export interface BacktestDTO {
+  seasonType: SeasonKey
+  isFictional: boolean
+  sample: number
+  windowDays: number
+  model: { accuracy: number; brier: number }
+  odds: { accuracy: number; brier: number }
+  finishRate: { predicted: number; actual: number } | null
+  calibration: { label: string; predicted: number; actual: number; count: number }[]
+  recent: {
+    fightId: string
+    date: string
+    competitorA: string
+    competitorB: string
+    winner: string
+    modelPick: string
+    modelProbability: number
+    hit: boolean
+  }[]
+  caveats: string[]
+  generatedAt: string
+}
+
+export type PredictionMethod = 'KO' | 'SUBMISSION' | 'DECISION'
+
+export interface PredictionDTO {
+  id: string
+  fightId: string
+  seasonType: SeasonKey
+  scheduledAt: string
+  competitorA: { id: string; name: string }
+  competitorB: { id: string; name: string }
+  pick: { winnerId: string; winnerName: string; method: PredictionMethod | null; round: number | null; confidence: number }
+  modelProbability: number
+  status: 'PENDING' | 'SCORED' | 'VOID'
+  result: {
+    winnerName: string | null
+    method: PredictionMethod | null
+    round: number | null
+    points: number
+    winnerHit: boolean
+    methodHit: boolean
+    roundHit: boolean
+    versusMachine: 'YOU' | 'MACHINE' | 'TIE'
+  } | null
+  createdAt: string
+}
+
+export interface PredictionSummaryDTO {
+  total: number
+  pending: number
+  scored: number
+  hits: number
+  accuracy: number | null
+  precision: number | null
+  machinePrecision: number | null
+  beatMachine: number
+  points: number
+  streak: number
+  bestStreak: number
+}
+
+export interface LeaderboardEntryDTO {
+  rank: number
+  userId: string
+  name: string
+  predictions: number
+  hits: number
+  precision: number
+  points: number
+  beatMachine: number
+  isMe: boolean
+}
+
+export interface SimulationDTO {
+  fightId: string
+  seasonType: SeasonKey
+  competitors: {
+    a: { id: string; name: string; attributes: FighterAttributes }
+    b: { id: string; name: string; attributes: FighterAttributes }
+  }
+  forecast: {
+    runs: number
+    /** Chance calibrada pelo backtest (a que vira odd justa). */
+    probability: { a: number; b: number; draw: number }
+    /** Frequência bruta de vitórias nas simulações. */
+    rawProbability: { a: number; b: number; draw: number }
+    methods: { a: MethodBreakdown; b: MethodBreakdown }
+    finishByRound: { round: number; a: number; b: number }[]
+    goesToDecision: number
+    averageRounds: number
+    fairOdds: { a: number | null; b: number | null }
+    cardOdds: { a: number; b: number }
+  }
+  factors: SimulationFactor[]
+  replay: {
+    seed: number
+    rounds: number
+    roundSeconds: number
+    winner: SimulationCorner | null
+    method: FinishMethod
+    round: number
+    second: number
+    scorecards: { a: number; b: number }[]
+    events: SimulationEvent[]
+  }
+}
+
 export interface SeasonDTO {
   seasonType: SeasonKey
   label: string
@@ -215,6 +377,31 @@ export const api = {
 
   /** RF05 — efetivação da aposta. */
   getFighter: (id: string) => request<FighterDetailsDTO>(`/competitors/${encodeURIComponent(id)}`),
+
+  /** Previsão Monte Carlo + uma luta simulada evento a evento. */
+  simulateFight: (id: string, seed?: number) =>
+    request<SimulationDTO>(
+      `/fights/${encodeURIComponent(id)}/simulation${seed ? `?seed=${seed}` : ''}`,
+    ),
+
+  /** Item de credibilidade: o simulador medido em lutas reais já encerradas. */
+  getBacktest: (season: SeasonKey) => request<BacktestDTO>(`/fights/backtest?season=${season}`),
+
+  createPrediction: (input: {
+    fightId: string
+    winnerId: string
+    method: PredictionMethod | null
+    round: number | null
+    confidence: number
+  }) => request<PredictionDTO>('/predictions', { method: 'POST', body: JSON.stringify(input) }),
+
+  getMyPredictions: (season: SeasonKey) =>
+    request<{ seasonType: SeasonKey; summary: PredictionSummaryDTO; predictions: PredictionDTO[] }>(
+      `/users/me/predictions?season=${season}`,
+    ),
+
+  getLeaderboard: (season: SeasonKey) =>
+    request<{ seasonType: SeasonKey; entries: LeaderboardEntryDTO[] }>(`/predictions/leaderboard?season=${season}`),
 
   placeBet: (input: { fightId: string; chosenWinnerId: string; amount: number; expectedOdd?: number }) =>
     request<PlaceBetResponse>('/bets', { method: 'POST', body: JSON.stringify(input) }),

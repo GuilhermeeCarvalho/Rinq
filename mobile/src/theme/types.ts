@@ -1,4 +1,6 @@
 import type { ImageSourcePropType, TextStyle } from 'react-native'
+import type { FighterAttributes, FinishMethod, SimulationEventKind } from '../api/client'
+import type { IconName } from '../components/Icon'
 
 /** Mesma chave do enum SeasonType do backend. */
 export type SeasonKey = 'HUMAN_MMA' | 'ROBOT_ROOSTER'
@@ -58,10 +60,31 @@ export interface ThemeDictionary {
   brandMain: string
   brandSub: string
   tabFights: string
-  /** Ícone (emoji) da aba de confrontos na barra inferior. */
-  tabFightsIcon: string
+  /** Ícone da aba de confrontos na barra inferior. */
+  tabFightsIcon: IconName
   tabBets: string
+  tabPredictions: string
   tabProfile: string
+  /** Rótulo curto da temporada no seletor do topo. */
+  seasonSwitchLabel: string
+  simulation: SimulationDictionary
+}
+
+/**
+ * Vocabulário do simulador. Nos textos de evento, `{a}` é quem age e `{b}` o oponente.
+ */
+export interface SimulationDictionary {
+  action: string
+  title: string
+  forecastTitle: string
+  forecastHint: string
+  fairOdd: string
+  cardOdd: string
+  round: string
+  replayAgain: string
+  attributes: Record<keyof FighterAttributes, string>
+  methods: Record<FinishMethod, string>
+  events: Record<SimulationEventKind, string>
 }
 
 export interface ThemeTypography {

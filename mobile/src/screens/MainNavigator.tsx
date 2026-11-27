@@ -4,19 +4,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HomeScreen } from './HomeScreen'
 import { MyBetsScreen } from './MyBetsScreen'
 import { ProfileScreen } from './ProfileScreen'
-import { useSeasonTheme } from '../theme'
-import type { AppTheme } from '../theme/types'
+import { PredictionsScreen } from './PredictionsScreen'
+import { Icon } from '../components/Icon'
+import type { IconName } from '../components/Icon'
+import { THEMES, useSeasonTheme } from '../theme'
+import type { AppTheme, SeasonKey } from '../theme/types'
 
 interface MainNavigatorProps {
   onLogout: () => void
 }
 
-type TabType = 'fights' | 'bets' | 'profile'
+type TabType = 'fights' | 'predictions' | 'bets' | 'profile'
 
-const LOGO_HEIGHT = 40
+const LOGO_HEIGHT = 32
+const SEASONS: SeasonKey[] = ['HUMAN_MMA', 'ROBOT_ROOSTER']
 
 export function MainNavigator({ onLogout }: MainNavigatorProps) {
-  const { theme, dictionary, toggleModality } = useSeasonTheme()
+  const { theme, dictionary, selectSeason } = useSeasonTheme()
   const insets = useSafeAreaInsets()
   const [activeTab, setActiveTab] = useState<TabType>('fights')
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false)
@@ -38,41 +42,79 @@ export function MainNavigator({ onLogout }: MainNavigatorProps) {
     ])
   }
 
+  function renderTab(tab: TabType, icon: IconName, label: string) {
+    const isActive = activeTab === tab
+    return (
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: isActive }}
+        onPress={() => setActiveTab(tab)}
+        style={styles.tabItem}
+      >
+        {isActive && <View style={styles.activeMarker} />}
+        <Icon name={icon} size={22} color={isActive ? theme.palette.primary : theme.palette.textMuted} />
+        <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>{label}</Text>
+      </Pressable>
+    )
+  }
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.topBar}>
-        <Pressable
-          style={styles.brandBlock}
-          accessibilityRole="button"
-          accessibilityLabel={`Alternar para ${theme.key === 'HUMAN_MMA' ? 'galos' : 'MMA'}`}
-          onPress={() => {
-            Keyboard.dismiss()
-            toggleModality()
-          }}
-        >
-          <Image
-            source={theme.logo}
-            accessibilityLabel={`${dictionary.brandMain} ${dictionary.brandSub}`}
-            resizeMode="contain"
-            style={{ height: LOGO_HEIGHT, width: LOGO_HEIGHT * theme.logoAspectRatio }}
-          />
-          <Text style={styles.brandSeasonLabel}>{dictionary.seasonBadge}</Text>
-        </Pressable>
+        <Image
+          source={theme.logo}
+          accessibilityLabel={`${dictionary.brandMain} ${dictionary.brandSub}`}
+          resizeMode="contain"
+          style={{ height: LOGO_HEIGHT, width: LOGO_HEIGHT * theme.logoAspectRatio }}
+        />
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sair da conta"
-          onPress={confirmLogout}
-          hitSlop={8}
-          style={({ pressed }) => [styles.logoutButton, pressed && styles.buttonPressed]}
-        >
-          <Text style={styles.logoutButtonText}>Sair</Text>
-        </Pressable>
+        <View style={styles.topActions}>
+          <View style={styles.seasonSwitch} accessibilityRole="tablist">
+            {SEASONS.map((key) => {
+              const isActive = key === theme.key
+              const { dictionary: seasonDictionary } = THEMES[key]
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                  accessibilityLabel={`Temporada ${seasonDictionary.seasonSwitchLabel}`}
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    if (!isActive) selectSeason(key)
+                  }}
+                  style={[styles.seasonOption, isActive && styles.seasonOptionActive]}
+                >
+                  <Icon
+                    name={seasonDictionary.tabFightsIcon}
+                    size={14}
+                    color={isActive ? theme.palette.primaryContrast : theme.palette.textMuted}
+                  />
+                  <Text style={[styles.seasonOptionText, isActive && styles.seasonOptionTextActive]}>
+                    {seasonDictionary.seasonSwitchLabel}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sair da conta"
+            onPress={confirmLogout}
+            hitSlop={8}
+            style={({ pressed }) => [styles.logoutButton, pressed && styles.buttonPressed]}
+          >
+            <Icon name="logOut" size={18} color={theme.palette.danger} />
+          </Pressable>
+        </View>
       </View>
 
       <View key={theme.key} style={styles.content}>
         {activeTab === 'fights' ? (
           <HomeScreen onNavigateToBets={() => setActiveTab('bets')} />
+        ) : activeTab === 'predictions' ? (
+          <PredictionsScreen />
         ) : activeTab === 'bets' ? (
           <MyBetsScreen />
         ) : (
@@ -80,46 +122,14 @@ export function MainNavigator({ onLogout }: MainNavigatorProps) {
         )}
       </View>
 
-      {!isKeyboardVisible ? <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === 'fights' }}
-          onPress={() => setActiveTab('fights')}
-          style={styles.tabItem}
-        >
-          {activeTab === 'fights' && <View style={styles.activeMarker} />}
-          <Text style={[styles.tabIcon, activeTab === 'fights' && styles.tabIconActive]}>{dictionary.tabFightsIcon}</Text>
-          <Text style={[styles.tabLabel, activeTab === 'fights' && styles.tabLabelActive]}>
-            {dictionary.tabFights}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === 'bets' }}
-          onPress={() => setActiveTab('bets')}
-          style={styles.tabItem}
-        >
-          {activeTab === 'bets' && <View style={styles.activeMarker} />}
-          <Text style={[styles.tabIcon, activeTab === 'bets' && styles.tabIconActive]}>🎟️</Text>
-          <Text style={[styles.tabLabel, activeTab === 'bets' && styles.tabLabelActive]}>
-            {dictionary.tabBets}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === 'profile' }}
-          onPress={() => setActiveTab('profile')}
-          style={styles.tabItem}
-        >
-          {activeTab === 'profile' && <View style={styles.activeMarker} />}
-          <Text style={[styles.tabIcon, activeTab === 'profile' && styles.tabIconActive]}>👤</Text>
-          <Text style={[styles.tabLabel, activeTab === 'profile' && styles.tabLabelActive]}>
-            {dictionary.tabProfile}
-          </Text>
-        </Pressable>
-      </View> : null}
+      {!isKeyboardVisible ? (
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          {renderTab('fights', dictionary.tabFightsIcon, dictionary.tabFights)}
+          {renderTab('predictions', 'target', dictionary.tabPredictions)}
+          {renderTab('bets', 'ticket', dictionary.tabBets)}
+          {renderTab('profile', 'user', dictionary.tabProfile)}
+        </View>
+      ) : null}
     </View>
   )
 }
@@ -142,26 +152,40 @@ function createStyles(theme: AppTheme) {
       borderBottomColor: palette.border,
       backgroundColor: palette.surface,
     },
-    brandBlock: { flexDirection: 'row', alignItems: 'center', gap: spacing(1.25), flexShrink: 1 },
-    brandSeasonLabel: {
+    topActions: { flexDirection: 'row', alignItems: 'center', gap: spacing(1) },
+    seasonSwitch: {
+      flexDirection: 'row',
+      backgroundColor: palette.surfaceAlt,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: radii.pill,
+      padding: 3,
+    },
+    seasonOption: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing(1.25),
+      paddingVertical: 6,
+    },
+    seasonOptionActive: { backgroundColor: palette.primary },
+    seasonOptionText: {
       color: palette.textMuted,
       fontFamily: typography.bodyFontFamily,
       fontSize: 12,
-      flexShrink: 1,
+      fontWeight: '600',
     },
+    seasonOptionTextActive: { color: palette.primaryContrast },
     logoutButton: {
+      width: 36,
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
       borderWidth: 1,
       borderColor: palette.border,
-      borderRadius: radii.sm,
+      borderRadius: radii.pill,
       backgroundColor: palette.surfaceAlt,
-      paddingHorizontal: spacing(1.5),
-      paddingVertical: spacing(0.75),
-    },
-    logoutButtonText: {
-      color: palette.danger,
-      fontFamily: typography.bodyFontFamily,
-      fontSize: 13,
-      fontWeight: '600',
     },
     buttonPressed: {
       opacity: 0.6,
@@ -191,15 +215,8 @@ function createStyles(theme: AppTheme) {
       height: 2,
       backgroundColor: palette.primary,
     },
-    tabIcon: {
-      fontSize: 18,
-      marginBottom: 2,
-      opacity: 0.45,
-    },
-    tabIconActive: {
-      opacity: 1,
-    },
     tabLabel: {
+      marginTop: 3,
       color: palette.textMuted,
       fontFamily: typography.bodyFontFamily,
       fontSize: 12,

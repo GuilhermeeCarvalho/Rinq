@@ -133,19 +133,6 @@ function Dashboard({
     void load()
   }, [season])
 
-  async function handleSeasonChange(newSeason: Season) {
-    try {
-      await request('/season', {
-        method: 'PUT',
-        body: JSON.stringify({ seasonType: newSeason }),
-      })
-      onSeasonChanged(newSeason)
-      setNotice('Temporada alterada com sucesso.')
-    } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : 'Falha ao alterar temporada.')
-    }
-  }
-
   const activeFights = fights.filter((fight) => fight.seasonType === season && !fight.isFinished)
   const finishedFights = fights.filter((fight) => fight.seasonType === season && fight.isFinished)
   const seasonBets = bets.filter((bet) => bet.fight.seasonType === season)
@@ -233,10 +220,10 @@ function Dashboard({
           <small>OPERATIONS</small>
         </div>
         <div className="season-switch">
-          <span>Temporada ativa</span>
+          <span>Gerenciando temporada</span>
           <select
             value={season}
-            onChange={(event) => handleSeasonChange(event.target.value as Season)}
+            onChange={(event) => onSeasonChanged(event.target.value as Season)}
           >
             <option value="HUMAN_MMA">MMA HUMANO</option>
             <option value="ROBOT_ROOSTER">GALOS</option>

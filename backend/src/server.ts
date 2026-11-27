@@ -11,6 +11,7 @@ import { SeasonController } from './controllers/SeasonController.js'
 import { CompetitorController } from './controllers/CompetitorController.js'
 import { startMmaSettlement } from './services/MmaSettlement.js'
 import { FightController } from './controllers/FightController.js'
+import { PredictionController } from './controllers/PredictionController.js'
 import { BetController } from './controllers/BetController.js'
 import { AuthController } from './controllers/AuthController.js'
 import { UserController } from './controllers/UserController.js'
@@ -43,7 +44,6 @@ export function buildServer(): FastifyInstance {
   app.get('/health', async () => ({ status: 'ok', season: getActiveSeason() }))
 
   app.get('/season', SeasonController.show)
-  app.put('/season', { preHandler: requireRole(UserRole.ADMIN) }, SeasonController.update)
 
   app.post('/auth/register', AuthController.register)
   app.post('/auth/login', AuthController.login)
@@ -64,13 +64,19 @@ export function buildServer(): FastifyInstance {
 
   app.get('/fights', FightController.list)
   app.get('/fights/odds/preview', FightController.oddsPreview)
+  app.get('/fights/backtest', FightController.backtest)
   app.get('/fights/:id', FightController.show)
+  app.get('/fights/:id/simulation', FightController.simulate)
   app.post('/fights', { preHandler: requireRole(UserRole.ADMIN) }, FightController.create)
   app.patch('/fights/:id', { preHandler: requireRole(UserRole.ADMIN) }, FightController.update)
   app.delete('/fights/:id', { preHandler: requireRole(UserRole.ADMIN) }, FightController.delete)
   app.post('/fights/:id/finish', { preHandler: requireRole(UserRole.ADMIN) }, FightController.finish)
 
   app.post('/bets', { preHandler: requireRole(UserRole.PLAYER) }, BetController.create)
+
+  app.post('/predictions', { preHandler: requireRole(UserRole.PLAYER) }, PredictionController.create)
+  app.get('/predictions/leaderboard', { preHandler: requireAuth }, PredictionController.leaderboard)
+  app.get('/users/me/predictions', { preHandler: requireAuth }, PredictionController.listMine)
   app.get('/bets/:id', BetController.show)
 
   app.setNotFoundHandler((request, reply) =>

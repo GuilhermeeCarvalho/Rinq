@@ -11,6 +11,8 @@ const SCOREBOARD = SITE + '/apis/site/v2/sports/mma/all/scoreboard'
 const ATHLETES = SITE + '/apis/common/v3/sports/mma/all/athletes'
 const DAY = 86_400_000
 const CACHE_TTL = 60_000
+/** Estatísticas de carreira mudam só depois de cada luta: cache longo poupa a ESPN no backtest. */
+const STATS_TTL = 12 * 60 * 60_000
 
 export const espnAthleteId = /^espn-\d{1,12}$/
 export const espnFightId = /^espn-(\d{1,12})-(\d{1,12})$/
@@ -21,6 +23,9 @@ const name = z.object({ fullName: z.string().min(1) })
 const status = z.object({
   type: z.object({ name: z.string(), state: z.string(), completed: z.boolean() }),
   result: z.object({ name: z.string() }).nullish(),
+  /** Round em que a luta acabou e segundos decorridos nele. */
+  period: z.number().optional(),
+  clock: z.number().optional(),
 })
 const corner = z.object({
   id,
@@ -79,6 +84,27 @@ type Status = z.infer<typeof status>
 type Outcome = 'WINNER' | 'DRAW' | 'NO_CONTEST' | 'CANCELLED'
 type Result = { outcome: Outcome; winnerId: string | null }
 type ScoreboardFight = { id: string; eventName: string; bout: Bout }
+
+export type FinishKind = 'KO' | 'SUBMISSION' | 'DECISION'
+
+export interface FinishedFight {
+  fight: FightDTO
+  winnerId: string
+  round: number | null
+  /** Pelo relógio: terminou no gongo do último round = decisão. */
+  wentToDecision: boolean
+}
+
+/** "decision---unanimous", "ko/tko", "submission"… → método do palpite. */
+export function finishKind(method: string | null | undefined): FinishKind | null {
+  if (!method) return null
+  if (/decision/i.test(method)) return 'DECISION'
+  if (/sub/i.test(method)) return 'SUBMISSION'
+  if (/ko|knock|tko|doctor|corner|stoppage/i.test(method)) return 'KO'
+  return null
+}
+
+const statsCache = new Map<string, { expiresAt: number; data: Promise<Record<string, string>> }>()
 
 const cache = new Map<string, { expiresAt: number; data: Promise<unknown> }>()
 
@@ -299,6 +325,39 @@ export class EspnMmaService {
     return { ...competitor, statistics: { summary, categories: stats?.splits.categories ?? [] }, history, upcomingFights }
   }
 
+  /** Estatísticas de carreira achatadas em `name` → valor (entrada do simulador). */
+  static fighterStats(fighterId: string): Promise<Record<string, string>> {
+    const now = Date.now()
+    const entry = statsCache.get(fighterId)
+    if (entry && entry.expiresAt > now) return entry.data
+    const data = (async () => {
+      const { data: profileData, summary } = await EspnMmaService.findCompetitor(fighterId)
+      const stats = await cached(`${CORE}/athletes/${profileData.athlete.id}/statistics`, careerStats)
+      const entries = [...summary, ...(stats?.splits.categories.flatMap((category) => category.stats) ?? [])]
+      return Object.fromEntries(entries.map((stat) => [stat.name, stat.displayValue]))
+    })()
+    data.catch(() => statsCache.delete(fighterId))
+    statsCache.set(fighterId, { expiresAt: now + STATS_TTL, data })
+    return data
+  }
+
+  /** Lutas encerradas com vencedor nos últimos `days` dias, mais recentes primeiro (base do backtest). */
+  static async listFinished(days: number): Promise<FinishedFight[]> {
+    const now = Date.now()
+    const entries = await readScoreboard(now - days * DAY, now)
+    return entries.flatMap((entry) => {
+      const fight = renderFight(entry)
+      if (!fight.isFinished || !fight.winnerId) return []
+      const { period, clock } = entry.bout.status
+      return [{
+        fight,
+        winnerId: fight.winnerId,
+        round: period ?? null,
+        wentToDecision: period !== undefined && period >= 3 && (clock ?? 0) >= 300,
+      }]
+    }).sort((a, b) => b.fight.scheduledAt.localeCompare(a.fight.scheduledAt))
+  }
+
   static async readResult(fightId: string) {
     const path = corePaths(fightId)
     const [match, resultStatus] = await Promise.all([
@@ -309,6 +368,8 @@ export class EspnMmaService {
     return {
       fighterIds: match.competitors.map(({ id }) => athleteId(id)),
       result: readOutcome(resultStatus, match.competitors),
+      method: finishKind(resultStatus.result?.name),
+      round: resultStatus.period ?? null,
     }
   }
 }

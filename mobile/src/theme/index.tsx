@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api/client'
+import { getSeasonPreference, setSeasonPreference } from '../lib/seasonPreference'
 import type { SeasonDTO } from '../api/client'
 import { mmaTheme } from './mmaTheme'
 import { robotTheme } from './robotTheme'
@@ -19,15 +20,19 @@ interface ThemeContextValue {
   isLoading: boolean
   error: string | null
   refresh: () => Promise<void>
-  toggleModality: () => void
+  /** Troca a temporada do app e lembra a escolha no aparelho. */
+  selectSeason: (season: SeasonKey) => void
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [activeKey, setActiveKey] = useState<SeasonKey>(FALLBACK_SEASON)
-  const toggleModality = useCallback(() => {
-    setActiveKey((current) => current === 'HUMAN_MMA' ? 'ROBOT_ROOSTER' : 'HUMAN_MMA')
+  const [hasPreference, setHasPreference] = useState(false)
+  const selectSeason = useCallback((next: SeasonKey) => {
+    setActiveKey(next)
+    setHasPreference(true)
+    void setSeasonPreference(next)
   }, [])
   const [season, setSeason] = useState<SeasonDTO | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -48,7 +53,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refresh()
+    void getSeasonPreference().then((stored) => {
+      if (!stored) return
+      setActiveKey(stored)
+      setHasPreference(true)
+    })
   }, [refresh])
+
+  // Sem escolha salva, o app abre na temporada padrão divulgada pela API.
+  useEffect(() => {
+    if (!hasPreference && season) setActiveKey(season.seasonType)
+  }, [hasPreference, season])
 
   const theme = THEMES[activeKey]
 
@@ -60,9 +75,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       error,
       refresh,
-      toggleModality,
+      selectSeason,
     }),
-    [theme, season, isLoading, error, refresh, toggleModality],
+    [theme, season, isLoading, error, refresh, selectSeason],
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

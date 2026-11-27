@@ -1,13 +1,17 @@
 import React, { useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import type { CompetitorDTO, FightDTO } from '../api/client'
+import type { CompetitorDTO, FightDTO, PredictionDTO } from '../api/client'
 import { useSeasonTheme } from '../theme'
 import type { AppTheme } from '../theme/types'
+import { Icon } from './Icon'
 
 export interface FightCardProps {
   fight: FightDTO
   onViewFighter?: (fighter: CompetitorDTO) => void
   onPickWinner: (fight: FightDTO, competitor: CompetitorDTO, odd: number) => void
+  onSimulate?: (fight: FightDTO) => void
+  /** Palpite do usuário nesta luta, se houver. */
+  prediction?: PredictionDTO | null
 }
 
 function formatDate(iso: string): string {
@@ -15,44 +19,71 @@ function formatDate(iso: string): string {
   return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
 }
 
-export function FightCard({ fight, onPickWinner, onViewFighter }: FightCardProps) {
+/** A ESPN devolve '—' quando não conhece o dado; no card isso vira ausência. */
+function known(value: string | undefined): value is string {
+  return Boolean(value && value.trim() !== '—' && value.trim() !== '')
+}
+
+/** Cor de cada canto: a mesma no card, na barra de chance e no simulador. */
+export function cornerColor(theme: AppTheme, corner: 'A' | 'B'): string {
+  return corner === 'A' ? theme.palette.primary : theme.palette.info
+}
+
+export function FightCard({ fight, onPickWinner, onViewFighter, onSimulate, prediction = null }: FightCardProps) {
   const { theme, dictionary } = useSeasonTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
 
   const bettingClosed = fight.isFinished || fight.bettingOpen === false
-  const renderCorner = (
-    competitor: CompetitorDTO,
-    odd: number,
-    isWinner: boolean,
-    cornerLabel: string,
-    align: 'left' | 'right',
-  ) => (
-    <View style={[styles.corner, align === 'right' && styles.cornerRight]}>
-      <Text style={styles.cornerTag}>{cornerLabel}</Text>
+  const canPredict = !prediction && !bettingClosed && Date.parse(fight.scheduledAt) > Date.now()
+  // Probabilidade implícita das odds, sem a margem da casa.
+  const inverseA = 1 / fight.odds.a
+  const inverseB = 1 / fight.odds.b
+  const chanceA = Math.round((inverseA / (inverseA + inverseB)) * 100)
 
-      <Text
-        style={[
-          styles.name,
-          isWinner && styles.nameWinner,
-          onViewFighter && styles.nameClickable,
-          align === 'right' && styles.textRight,
-        ]}
-        numberOfLines={2}
+  const renderCorner = (competitor: CompetitorDTO, corner: 'A' | 'B') => {
+    const align = corner === 'A' ? 'left' : 'right'
+    const isWinner = fight.winnerId === competitor.id
+    const details = [
+      competitor.recordAvailable === false ? null : competitor.record.summary,
+      known(competitor.spec.style) ? competitor.spec.style : null,
+    ].filter(Boolean)
+
+    return (
+      <Pressable
+        style={[styles.corner, align === 'right' && styles.cornerRight]}
+        disabled={!onViewFighter}
         accessibilityRole={onViewFighter ? 'button' : undefined}
         accessibilityLabel={onViewFighter ? `Ver dados de ${competitor.name}` : undefined}
         onPress={onViewFighter ? () => onViewFighter(competitor) : undefined}
       >
-        {competitor.name}
-      </Text>
+        <View style={[styles.cornerTagRow, align === 'right' && styles.rowReverse]}>
+          <View style={[styles.cornerDot, { backgroundColor: cornerColor(theme, corner) }]} />
+          <Text style={styles.cornerTag}>{corner === 'A' ? 'Canto 1' : 'Canto 2'}</Text>
+        </View>
 
-      <Text style={[styles.team, align === 'right' && styles.textRight]} numberOfLines={1}>
-        {competitor.team}
-      </Text>
+        <Text
+          style={[styles.name, isWinner && styles.nameWinner, align === 'right' && styles.textRight]}
+          numberOfLines={3}
+        >
+          {competitor.name}
+        </Text>
 
-      <Text style={[styles.spec, align === 'right' && styles.textRight]} numberOfLines={1}>
-        {competitor.recordAvailable === false ? 'Cartel indisponível' : `${competitor.spec.style} · ${competitor.record.summary}`}
-      </Text>
+        <Text style={[styles.record, align === 'right' && styles.textRight]} numberOfLines={1}>
+          {details.length > 0 ? details.join(' · ') : 'Cartel indisponível'}
+        </Text>
 
+        {known(competitor.team) ? (
+          <Text style={[styles.team, align === 'right' && styles.textRight]} numberOfLines={1}>
+            {competitor.team}
+          </Text>
+        ) : null}
+      </Pressable>
+    )
+  }
+
+  const renderOdd = (competitor: CompetitorDTO, odd: number) => {
+    const isWinner = fight.winnerId === competitor.id
+    return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${dictionary.betAction} em ${competitor.name}, odd ${odd.toFixed(2)}`}
@@ -75,11 +106,11 @@ export function FightCard({ fight, onPickWinner, onViewFighter }: FightCardProps
           {fight.bettingOpen === false && !fight.isFinished ? '—' : odd.toFixed(2)}
         </Text>
         <Text style={styles.oddLabel}>
-          {fight.isFinished ? (isWinner ? dictionary.winner : '—') : bettingClosed ? 'Apostas fechadas' : dictionary.betAction}
+          {fight.isFinished ? (isWinner ? dictionary.winner : '—') : bettingClosed ? 'Fechadas' : dictionary.betAction}
         </Text>
       </Pressable>
-    </View>
-  )
+    )
+  }
 
   const winnerName =
     fight.winnerId === fight.competitorA.id ? fight.competitorA.name : fight.competitorB.name
@@ -87,38 +118,41 @@ export function FightCard({ fight, onPickWinner, onViewFighter }: FightCardProps
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <View style={styles.weightChip}>
-          <Text style={styles.weight}>{fight.competitorA.spec.weight}</Text>
-        </View>
+        {known(fight.competitorA.spec.weight) ? (
+          <View style={styles.weightChip}>
+            <Text style={styles.weight}>{fight.competitorA.spec.weight}</Text>
+          </View>
+        ) : <View />}
         <Text style={[styles.date, fight.isFinished && styles.dateFinished]}>
           {fight.isFinished ? dictionary.finished : formatDate(fight.scheduledAt)}
         </Text>
       </View>
 
       <View style={styles.body}>
-        {renderCorner(
-          fight.competitorA,
-          fight.odds.a,
-          fight.winnerId === fight.competitorA.id,
-          'Canto 1',
-          'left',
-        )}
-
-        <View style={styles.versusColumn}>
-          <View style={styles.versusLine} />
-          <View style={styles.versusBadge}>
-            <Text style={styles.versusText}>{dictionary.versus}</Text>
-          </View>
-          <View style={styles.versusLine} />
+        {renderCorner(fight.competitorA, 'A')}
+        <View style={styles.versusBadge}>
+          <Text style={styles.versusText}>{dictionary.versus}</Text>
         </View>
+        {renderCorner(fight.competitorB, 'B')}
+      </View>
 
-        {renderCorner(
-          fight.competitorB,
-          fight.odds.b,
-          fight.winnerId === fight.competitorB.id,
-          'Canto 2',
-          'right',
-        )}
+      {!fight.isFinished ? (
+        <View style={styles.chance}>
+          <View style={styles.chanceLabels}>
+            <Text style={[styles.chanceValue, { color: cornerColor(theme, 'A') }]}>{chanceA}%</Text>
+            <Text style={styles.chanceCaption}>chance pelas odds</Text>
+            <Text style={[styles.chanceValue, { color: cornerColor(theme, 'B') }]}>{100 - chanceA}%</Text>
+          </View>
+          <View style={styles.chanceTrack}>
+            <View style={{ flex: chanceA, backgroundColor: cornerColor(theme, 'A') }} />
+            <View style={{ flex: 100 - chanceA, backgroundColor: cornerColor(theme, 'B') }} />
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.oddRow}>
+        {renderOdd(fight.competitorA, fight.odds.a)}
+        {renderOdd(fight.competitorB, fight.odds.b)}
       </View>
 
       {fight.isFinished ? (
@@ -129,6 +163,27 @@ export function FightCard({ fight, onPickWinner, onViewFighter }: FightCardProps
               : fight.winnerId ? `${dictionary.winner}: ${winnerName}` : 'Sem vencedor confirmado'}
           </Text>
         </View>
+      ) : null}
+
+      {prediction ? (
+        <View style={styles.predictionRow}>
+          <Icon name="target" size={13} color={theme.palette.accent} />
+          <Text style={styles.predictionText} numberOfLines={1}>
+            Seu palpite: {prediction.pick.winnerName} · {prediction.pick.confidence}%
+          </Text>
+        </View>
+      ) : null}
+
+      {onSimulate ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${dictionary.simulation.action}: ${fight.competitorA.name} contra ${fight.competitorB.name}`}
+          onPress={() => onSimulate(fight)}
+          style={({ pressed }) => [styles.simulateButton, pressed && styles.simulateButtonPressed]}
+        >
+          <Icon name={canPredict ? 'target' : 'play'} size={15} color={theme.palette.accent} />
+          <Text style={styles.simulateText}>{canPredict ? 'Palpitar e simular' : dictionary.simulation.action}</Text>
+        </Pressable>
       ) : null}
     </View>
   )
@@ -145,20 +200,12 @@ function createStyles(theme: AppTheme) {
       borderColor: palette.border,
       padding: spacing(2),
       marginBottom: spacing(2),
-      shadowColor: palette.glow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 1,
-      shadowRadius: 10,
-      elevation: 2,
     },
     header: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
       marginBottom: spacing(1.75),
-      paddingBottom: spacing(1.25),
-      borderBottomWidth: 1,
-      borderBottomColor: palette.border,
     },
     weightChip: {
       backgroundColor: palette.surfaceAlt,
@@ -183,16 +230,18 @@ function createStyles(theme: AppTheme) {
     dateFinished: { color: palette.danger },
     body: {
       flexDirection: 'row',
-      alignItems: 'stretch',
+      alignItems: 'flex-start',
     },
     corner: { flex: 1 },
     cornerRight: { alignItems: 'flex-end' },
+    rowReverse: { flexDirection: 'row-reverse' },
     textRight: { textAlign: 'right' },
+    cornerTagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+    cornerDot: { width: 8, height: 8, borderRadius: 4 },
     cornerTag: {
       color: palette.textMuted,
       fontFamily: typography.bodyFontFamily,
       fontSize: 11,
-      marginBottom: 4,
     },
     name: {
       color: palette.text,
@@ -202,75 +251,89 @@ function createStyles(theme: AppTheme) {
       letterSpacing: typography.displayLetterSpacing,
       textTransform: typography.displayTransform,
       lineHeight: 23,
-      minHeight: 46,
     },
     nameWinner: { color: palette.success },
-    nameClickable: { textDecorationLine: 'underline', textDecorationColor: palette.primary },
-    team: {
-      color: palette.text,
-      fontFamily: typography.bodyFontFamily,
-      fontSize: 13,
-      marginTop: 2,
-    },
-    spec: {
+    record: {
       color: palette.textMuted,
       fontFamily: typography.bodyFontFamily,
       fontSize: 12,
-      marginTop: 2,
-      marginBottom: spacing(1.5),
+      marginTop: 4,
       fontVariant: ['tabular-nums'],
     },
-    versusColumn: {
-      width: 44,
-      alignItems: 'center',
-    },
-    versusLine: {
-      flex: 1,
-      width: 1,
-      backgroundColor: palette.border,
+    team: {
+      color: palette.textMuted,
+      fontFamily: typography.bodyFontFamily,
+      fontSize: 11,
+      marginTop: 2,
+      opacity: 0.8,
     },
     versusBadge: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       borderWidth: 1,
-      borderColor: palette.primary,
+      borderColor: palette.border,
       backgroundColor: palette.background,
       alignItems: 'center',
       justifyContent: 'center',
-      marginVertical: spacing(1),
+      marginHorizontal: spacing(1),
+      marginTop: spacing(2.5),
     },
     versusText: {
-      color: palette.primary,
+      color: palette.textMuted,
       fontFamily: typography.fontFamily,
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: typography.displayWeight,
       textTransform: typography.displayTransform,
     },
+    chance: { marginTop: spacing(2) },
+    chanceLabels: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      marginBottom: 6,
+    },
+    chanceValue: {
+      fontFamily: typography.numericFontFamily,
+      fontSize: 14,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    chanceCaption: {
+      color: palette.textMuted,
+      fontFamily: typography.bodyFontFamily,
+      fontSize: 11,
+    },
+    chanceTrack: {
+      flexDirection: 'row',
+      height: 4,
+      borderRadius: 2,
+      overflow: 'hidden',
+      gap: 2,
+    },
+    oddRow: { flexDirection: 'row', gap: spacing(1.25), marginTop: spacing(1.75) },
     oddTile: {
-      alignSelf: 'stretch',
+      flex: 1,
+      flexDirection: 'row',
       backgroundColor: palette.surfaceAlt,
       borderWidth: 1,
       borderColor: palette.border,
       borderRadius: radii.md,
       paddingVertical: 10,
-      paddingHorizontal: 8,
+      paddingHorizontal: spacing(1.5),
       alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 'auto',
+      justifyContent: 'space-between',
     },
     oddTilePressed: {
       borderColor: palette.primary,
       backgroundColor: palette.background,
     },
     oddTileDisabled: { opacity: 0.55 },
-    oddTileWinner: {
-      borderColor: palette.success,
-    },
+    oddTileWinner: { borderColor: palette.success },
     oddValue: {
       color: palette.text,
       fontFamily: typography.numericFontFamily,
-      fontSize: 22,
+      fontSize: 20,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
     },
@@ -278,10 +341,9 @@ function createStyles(theme: AppTheme) {
       color: palette.textMuted,
       fontFamily: typography.bodyFontFamily,
       fontSize: 12,
-      marginTop: 2,
     },
     resultRow: {
-      marginTop: spacing(1.75),
+      marginTop: spacing(1.5),
       backgroundColor: palette.surfaceAlt,
       borderRadius: radii.md,
       paddingVertical: spacing(1),
@@ -295,5 +357,26 @@ function createStyles(theme: AppTheme) {
       textAlign: 'center',
     },
     resultTextDraw: { color: palette.info },
+    predictionRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing(1.25) },
+    predictionText: { flex: 1, color: palette.accent, fontFamily: typography.bodyFontFamily, fontSize: 12, fontWeight: '600' },
+    simulateButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing(0.75),
+      marginTop: spacing(1.25),
+      paddingVertical: spacing(1.25),
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: palette.border,
+    },
+    simulateButtonPressed: { backgroundColor: palette.surfaceAlt },
+    simulateText: {
+      color: palette.accent,
+      fontFamily: typography.bodyFontFamily,
+      fontSize: 13,
+      fontWeight: '700',
+    },
   })
 }

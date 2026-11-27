@@ -3,8 +3,11 @@ import { z } from 'zod'
 import { FightModel } from '../models/FightModel.js'
 import { CompetitorModel } from '../models/CompetitorModel.js'
 import { OddsService } from '../services/OddsService.js'
+import { FightSimulationService } from '../services/FightSimulationService.js'
+import { FightInsightService } from '../services/FightInsightService.js'
 import { FightView } from '../views/FightView.js'
 import { BetView } from '../views/BetView.js'
+import { SimulationView } from '../views/SimulationView.js'
 import { NotFoundError, ValidationError } from '../lib/errors.js'
 import {
   booleanQuerySchema,
@@ -43,6 +46,9 @@ const oddsPreviewQuerySchema = z.object({
   competitorBId: fighterIdSchema,
 })
 const readFightIdSchema = z.object({ id: z.union([z.uuid(), z.string().regex(espnFightId)]) })
+const simulationQuerySchema = z.object({
+  seed: z.coerce.number().int().min(1).max(2_147_483_647).optional(),
+})
 
 export class FightController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
@@ -67,6 +73,26 @@ export class FightController {
     const fight = await FightModel.findById(id)
     if (!fight) throw new NotFoundError('Luta')
     return reply.send(FightView.render(fight))
+  }
+
+  static async simulate(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = parseOrThrow(readFightIdSchema, request.params)
+    const { seed = Math.floor(Math.random() * 2_147_483_646) + 1 } = parseOrThrow(simulationQuerySchema, request.query)
+
+    const analysis = await FightInsightService.analyze(await FightInsightService.loadFight(id))
+    return reply.send(
+      SimulationView.render({
+        ...analysis,
+        replay: FightSimulationService.simulate(analysis.attributes.a, analysis.attributes.b, seed),
+        seed,
+      }),
+    )
+  }
+
+  /** Item 1 da credibilidade: o simulador rodado em lutas que já aconteceram. */
+  static async backtest(request: FastifyRequest, reply: FastifyReply) {
+    const { season } = parseOrThrow(seasonQuerySchema, request.query)
+    return reply.send(SimulationView.renderBacktest(await FightInsightService.backtest(season)))
   }
 
   static async create(request: FastifyRequest, reply: FastifyReply) {
